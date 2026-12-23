@@ -330,6 +330,57 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   color: GhostColors.neonPurple,
                   onTap: () => dm.shareTask(task),
                 ),
+                if (task.savedToGallery) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 9, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: GhostColors.success.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: GhostColors.success.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.photo_library_rounded,
+                            size: 14, color: GhostColors.success),
+                        SizedBox(width: 4),
+                        Text(
+                          'Gallery',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: GhostColors.success,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (task.localFilePath != null) ...[
+                  const SizedBox(width: 8),
+                  _actionChip(
+                    icon: Icons.photo_library_outlined,
+                    label: 'To Gallery',
+                    color: GhostColors.success,
+                    onTap: () async {
+                      final ok = await dm.saveTaskToGallery(task);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              ok
+                                  ? 'Saved directly to Gallery!'
+                                  : 'Could not save to Gallery (check storage permission).',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ],
               ],
               if (task.status == DownloadStatus.downloading &&
                   dm.supportsPauseResume &&

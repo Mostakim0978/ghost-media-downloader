@@ -27,6 +27,7 @@ class WebPlatformSaver implements PlatformSaver {
     required void Function(DownloadProgressUpdate update) onProgress,
     String subfolder = 'GHOST',
     bool tryResume = false,
+    bool isAudio = false,
   }) async {
     final stopwatch = Stopwatch()..start();
     var lastBytes = 0;
@@ -108,6 +109,14 @@ class WebPlatformSaver implements PlatformSaver {
       supportsResume: false,
     );
   }
+
+  @override
+  Future<({bool saved, String? location})> saveExistingToGallery({
+    required String localFilePath,
+    required String fileName,
+    required bool isAudio,
+  }) async =>
+      (saved: false, location: null);
 
   @override
   Future<void> deleteFile(String? path, {String? taskId}) async {

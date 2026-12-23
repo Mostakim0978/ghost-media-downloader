@@ -26,6 +26,8 @@ class DownloadTask {
   final int? totalBytes;
   final double speedBytesPerSecond;
   final bool supportsResume;
+  final bool savedToGallery;
+  final String? galleryLocation;
   final String? errorMessage;
   final DateTime createdAt;
   final DateTime? completedAt;
@@ -47,6 +49,8 @@ class DownloadTask {
     this.totalBytes,
     this.speedBytesPerSecond = 0,
     this.supportsResume = false,
+    this.savedToGallery = false,
+    this.galleryLocation,
     this.errorMessage,
     required this.createdAt,
     this.completedAt,
@@ -75,6 +79,8 @@ class DownloadTask {
     bool clearTotalBytes = false,
     double? speedBytesPerSecond,
     bool? supportsResume,
+    bool? savedToGallery,
+    String? galleryLocation,
     String? errorMessage,
     bool clearError = false,
     DateTime? completedAt,
@@ -96,6 +102,8 @@ class DownloadTask {
       totalBytes: clearTotalBytes ? null : (totalBytes ?? this.totalBytes),
       speedBytesPerSecond: speedBytesPerSecond ?? this.speedBytesPerSecond,
       supportsResume: supportsResume ?? this.supportsResume,
+      savedToGallery: savedToGallery ?? this.savedToGallery,
+      galleryLocation: galleryLocation ?? this.galleryLocation,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       createdAt: createdAt,
       completedAt: completedAt ?? this.completedAt,
@@ -118,6 +126,8 @@ class DownloadTask {
         'downloadedBytes': downloadedBytes,
         'totalBytes': totalBytes,
         'supportsResume': supportsResume,
+        'savedToGallery': savedToGallery,
+        'galleryLocation': galleryLocation,
         'errorMessage': errorMessage,
         'createdAt': createdAt.toIso8601String(),
         'completedAt': completedAt?.toIso8601String(),
@@ -128,7 +138,6 @@ class DownloadTask {
       (s) => s.name == json['status'],
       orElse: () => DownloadStatus.failed,
     );
-    // Any task persisted while downloading becomes paused/interrupted on relaunch.
     final safeStatus = parsedStatus == DownloadStatus.downloading
         ? DownloadStatus.paused
         : parsedStatus;
@@ -149,6 +158,8 @@ class DownloadTask {
       downloadedBytes: (json['downloadedBytes'] as num?)?.toInt() ?? 0,
       totalBytes: (json['totalBytes'] as num?)?.toInt(),
       supportsResume: json['supportsResume'] == true,
+      savedToGallery: json['savedToGallery'] == true,
+      galleryLocation: json['galleryLocation']?.toString(),
       errorMessage: json['errorMessage']?.toString(),
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
           DateTime.now(),

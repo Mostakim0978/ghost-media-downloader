@@ -17,7 +17,7 @@ class AppSettings {
 
   const AppSettings({
     this.darkThemeEnabled = true,
-    this.enableParticles = true,
+    this.enableParticles = false,
     this.glowIntensity = 1.0,
     this.accentColorValue = 0xFFA855F7,
     this.defaultQuality = 'highest',
@@ -79,7 +79,7 @@ class AppSettings {
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     return AppSettings(
       darkThemeEnabled: json['darkThemeEnabled'] != false,
-      enableParticles: json['enableParticles'] != false,
+      enableParticles: json['enableParticles'] == true,
       glowIntensity: ((json['glowIntensity'] as num?)?.toDouble() ?? 1.0)
           .clamp(0.2, 1.5),
       accentColorValue:

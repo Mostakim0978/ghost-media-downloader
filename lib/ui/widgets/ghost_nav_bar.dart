@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/ghost_colors.dart';
 import 'ghost_logo.dart';
@@ -47,6 +48,9 @@ const List<GhostNavItem> kGhostNavItems = [
   ),
 ];
 
+/// Floating Liquid Glass Capsule bottom navigation bar.
+/// Uses light optical frost (sigma 9) + crystal specular top lip + liquid droplet
+/// active indicator; stays ice-cold over our static cached neon bokeh backdrop.
 class GhostBottomNavBar extends StatelessWidget {
   final int currentIndex;
   final int activeDownloadsCount;
@@ -66,120 +70,145 @@ class GhostBottomNavBar extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
         child: Container(
-          height: 66,
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xF0110B22),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: GhostColors.neonPurple.withValues(alpha: 0.38),
-            ),
+            borderRadius: BorderRadius.circular(26),
             boxShadow: [
               BoxShadow(
-                color: GhostColors.neonPurple.withValues(alpha: 0.18),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
+                color: Colors.black.withValues(alpha: 0.45),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+              BoxShadow(
+                color: GhostColors.neonPurple.withValues(alpha: 0.22),
+                blurRadius: 18,
+                spreadRadius: -4,
               ),
             ],
           ),
-          child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: List.generate(kGhostNavItems.length, (i) {
-                  final item = kGhostNavItems[i];
-                  final selected = i == currentIndex;
-                  final showBadge = i == 1 && activeDownloadsCount > 0;
-                  return Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => onTap(i),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(15),
-                          gradient: selected
-                              ? LinearGradient(
-                                  colors: [
-                                    GhostColors.neonPurple.withValues(alpha: 0.32),
-                                    GhostColors.neonCyan.withValues(alpha: 0.22),
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                )
-                              : null,
-                          border: selected
-                              ? Border.all(
-                                  color: GhostColors.neonCyan.withValues(alpha: 0.45),
-                                  width: 1,
-                                )
-                              : null,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Icon(
-                                  selected ? item.activeIcon : item.icon,
-                                  size: 21,
-                                  color: selected
-                                      ? GhostColors.neonCyan
-                                      : GhostColors.textMuted,
-                                ),
-                                if (showBadge)
-                                  Positioned(
-                                    right: -8,
-                                    top: -5,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 4, vertical: 1),
-                                      decoration: BoxDecoration(
-                                        color: GhostColors.cyberMagenta,
-                                        borderRadius: BorderRadius.circular(8),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: GhostColors.cyberMagenta
-                                                .withValues(alpha: 0.6),
-                                            blurRadius: 6,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(26),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 9, sigmaY: 9),
+              child: Container(
+                height: 68,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(26),
+                  gradient: const LinearGradient(
+                    colors: [
+                      Color(0x33FFFFFF), // Liquid top specular reflection
+                      Color(0x99160E2B), // Frosted translucent violet lens
+                      Color(0xC20D081B), // Deep obsidian crystal base
+                    ],
+                    stops: [0.0, 0.25, 1.0],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.24),
+                    width: 1.15,
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: List.generate(kGhostNavItems.length, (i) {
+                    final item = kGhostNavItems[i];
+                    final selected = i == currentIndex;
+                    final showBadge = i == 1 && activeDownloadsCount > 0;
+                    return Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => onTap(i),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(19),
+                            gradient: selected
+                                ? LinearGradient(
+                                    colors: [
+                                      Colors.white.withValues(alpha: 0.22),
+                                      GhostColors.neonPurple
+                                          .withValues(alpha: 0.34),
+                                      GhostColors.neonCyan
+                                          .withValues(alpha: 0.24),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  )
+                                : null,
+                            border: selected
+                                ? Border.all(
+                                    color: Colors.white.withValues(alpha: 0.36),
+                                    width: 1,
+                                  )
+                                : null,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Icon(
+                                    selected ? item.activeIcon : item.icon,
+                                    size: 21,
+                                    color: selected
+                                        ? GhostColors.neonCyan
+                                        : GhostColors.textSecondary
+                                            .withValues(alpha: 0.78),
+                                  ),
+                                  if (showBadge)
+                                    Positioned(
+                                      right: -8,
+                                      top: -5,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 4, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: GhostColors.cyberMagenta,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          '$activeDownloadsCount',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w800,
                                           ),
-                                        ],
-                                      ),
-                                      child: Text(
-                                        '$activeDownloadsCount',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w800,
                                         ),
                                       ),
                                     ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              item.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: selected
-                                    ? GhostColors.textPrimary
-                                    : GhostColors.textMuted,
+                                ],
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 3),
+                              Text(
+                                item.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? GhostColors.textPrimary
+                                      : GhostColors.textSecondary
+                                          .withValues(alpha: 0.78),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  );
-                }),
+                    );
+                  }),
+                ),
               ),
+            ),
+          ),
         ),
       ),
     );
@@ -205,10 +234,14 @@ class GhostSideRail extends StatelessWidget {
     return Container(
       width: extended ? 228 : 84,
       decoration: BoxDecoration(
-        color: const Color(0xCC0D081B),
+        gradient: const LinearGradient(
+          colors: [Color(0xD6120B24), Color(0xE00B0718)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         border: Border(
           right: BorderSide(
-            color: GhostColors.neonPurple.withValues(alpha: 0.25),
+            color: Colors.white.withValues(alpha: 0.14),
           ),
         ),
       ),
@@ -246,14 +279,15 @@ class GhostSideRail extends StatelessWidget {
                         gradient: selected
                             ? LinearGradient(
                                 colors: [
-                                  GhostColors.neonPurple.withValues(alpha: 0.32),
-                                  GhostColors.neonCyan.withValues(alpha: 0.16),
+                                  Colors.white.withValues(alpha: 0.16),
+                                  GhostColors.neonPurple.withValues(alpha: 0.30),
+                                  GhostColors.neonCyan.withValues(alpha: 0.18),
                                 ],
                               )
                             : null,
                         border: selected
                             ? Border.all(
-                                color: GhostColors.neonCyan.withValues(alpha: 0.5),
+                                color: Colors.white.withValues(alpha: 0.30),
                               )
                             : null,
                       ),
@@ -314,7 +348,7 @@ class GhostSideRail extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Text(
-                  'GHOST v1.0 • Mostakim',
+                  'GHOST v1.0.2 • Mostakim',
                   style: TextStyle(
                     fontSize: 11,
                     color: GhostColors.textMuted.withValues(alpha: 0.8),

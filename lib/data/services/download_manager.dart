@@ -162,6 +162,7 @@ class DownloadManager extends ChangeNotifier {
         cancelToken: token,
         subfolder: _downloadSubfolder,
         tryResume: tryResume,
+        isAudio: task.isAudio,
         onProgress: (update) {
           _updateTask(
             taskId,
@@ -193,6 +194,8 @@ class DownloadManager extends ChangeNotifier {
           totalBytes: result.finalBytes,
           speedBytesPerSecond: 0,
           supportsResume: result.supportsResume,
+          savedToGallery: result.savedToGallery,
+          galleryLocation: result.galleryLocation,
           completedAt: DateTime.now(),
           clearError: true,
         ),
@@ -358,6 +361,26 @@ class DownloadManager extends ChangeNotifier {
         localFilePath: task.localFilePath,
         sourceUrl: task.sourceUrl,
       );
+
+  Future<bool> saveTaskToGallery(DownloadTask task) async {
+    final path = task.localFilePath;
+    if (path == null || path.isEmpty) return false;
+    final res = await _saver.saveExistingToGallery(
+      localFilePath: path,
+      fileName: task.fileName,
+      isAudio: task.isAudio,
+    );
+    if (res.saved) {
+      _updateTask(
+        task.id,
+        (t) => t.copyWith(
+          savedToGallery: true,
+          galleryLocation: res.location,
+        ),
+      );
+    }
+    return res.saved;
+  }
 
   Future<StorageUsageInfo> getStorageUsage() =>
       _saver.getStorageUsage(subfolder: _downloadSubfolder);

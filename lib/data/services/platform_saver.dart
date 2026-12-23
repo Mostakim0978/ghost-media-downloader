@@ -21,11 +21,15 @@ class DownloadSaveResult {
   final String? localFilePath;
   final int finalBytes;
   final bool supportsResume;
+  final bool savedToGallery;
+  final String? galleryLocation;
 
   const DownloadSaveResult({
     required this.localFilePath,
     required this.finalBytes,
     required this.supportsResume,
+    this.savedToGallery = false,
+    this.galleryLocation,
   });
 }
 
@@ -58,6 +62,14 @@ abstract class PlatformSaver {
     required void Function(DownloadProgressUpdate update) onProgress,
     String subfolder = 'GHOST',
     bool tryResume = false,
+    bool isAudio = false,
+  });
+
+  /// Exports an existing local file directly to the device Gallery / Music library.
+  Future<({bool saved, String? location})> saveExistingToGallery({
+    required String localFilePath,
+    required String fileName,
+    required bool isAudio,
   });
 
   Future<void> deleteFile(String? path, {String? taskId});

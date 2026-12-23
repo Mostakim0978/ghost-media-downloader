@@ -1,53 +1,38 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import 'platform_saver.dart';
 
 class IoPlatformSaver implements PlatformSaver {
+  static const MethodChannel _mediaStoreChannel =
+      MethodChannel('com.mostakim.ghost/media_store');
+
   @override
   bool get supportsPauseResume => true;
 
   @override
   bool get supportsLocalFilePlayback => true;
 
-  Future<Directory> _resolveDownloadDirectory({String subfolder = 'GHOST'}) async {
+  Future<Directory> _resolveAppVaultDirectory({String subfolder = 'GHOST'}) async {
     final safeFolder = subfolder.trim().isEmpty
         ? 'GHOST'
         : subfolder.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
 
     if (Platform.isAndroid) {
-      // Request storage permission gracefully where applicable (Android <= 12).
-      try {
-        await Permission.storage.request();
-      } catch (_) {}
-
-      // Try public Downloads/<subfolder> first; fall back to app-scoped external storage on Android 11+ if restricted.
-      final publicDownloads = Directory('/storage/emulated/0/Download/$safeFolder');
-      try {
-        if (!await publicDownloads.exists()) {
-          await publicDownloads.create(recursive: true);
+      final ext = await getExternalStorageDirectory();
+      if (ext != null) {
+        final dir = Directory('${ext.path}/$safeFolder');
+        if (!await dir.exists()) {
+          await dir.create(recursive: true);
         }
-        final probe = File('${publicDownloads.path}/.ghost_write_probe');
-        await probe.writeAsString('ok');
-        await probe.delete();
-        return publicDownloads;
-      } catch (_) {
-        // Fallback to app external storage directory (always writable without special MANAGE_EXTERNAL_STORAGE).
-        final ext = await getExternalStorageDirectory();
-        if (ext != null) {
-          final fallback = Directory('${ext.path}/$safeFolder');
-          if (!await fallback.exists()) {
-            await fallback.create(recursive: true);
-          }
-          return fallback;
-        }
+        return dir;
       }
     }
 
-    // iOS & fallback: ApplicationDocumentsDirectory/<subfolder> (exposed in iOS Files app via Info.plist)
     final docs = await getApplicationDocumentsDirectory();
     final dir = Directory('${docs.path}/$safeFolder');
     if (!await dir.exists()) {
@@ -58,8 +43,48 @@ class IoPlatformSaver implements PlatformSaver {
 
   @override
   Future<String> getDownloadLocationLabel({String subfolder = 'GHOST'}) async {
-    final dir = await _resolveDownloadDirectory(subfolder: subfolder);
+    if (Platform.isAndroid) {
+      return 'Gallery (Movies/GHOST) • Audio (Music/GHOST)';
+    }
+    if (Platform.isIOS) {
+      return 'Photos Gallery & Files (On My iPhone/GHOST)';
+    }
+    final dir = await _resolveAppVaultDirectory(subfolder: subfolder);
     return dir.path;
+  }
+
+  @override
+  Future<({bool saved, String? location})> saveExistingToGallery({
+    required String localFilePath,
+    required String fileName,
+    required bool isAudio,
+  }) async {
+    if (Platform.isAndroid) {
+      // On Android <= 9 legacy storage may need WRITE_EXTERNAL_STORAGE; Android 10+ MediaStore needs none.
+      try {
+        await Permission.storage.request();
+      } catch (_) {}
+    }
+
+    try {
+      final res = await _mediaStoreChannel.invokeMethod<dynamic>(
+        'saveToGallery',
+        <String, dynamic>{
+          'path': localFilePath,
+          'fileName': fileName,
+          'isAudio': isAudio,
+        },
+      );
+      if (res is Map) {
+        return (
+          saved: res['saved'] == true,
+          location: res['location']?.toString(),
+        );
+      }
+    } catch (_) {
+      // Fallback: file remains safely stored in local GHOST vault.
+    }
+    return (saved: false, location: null);
   }
 
   @override
@@ -72,8 +97,9 @@ class IoPlatformSaver implements PlatformSaver {
     required void Function(DownloadProgressUpdate update) onProgress,
     String subfolder = 'GHOST',
     bool tryResume = false,
+    bool isAudio = false,
   }) async {
-    final dir = await _resolveDownloadDirectory(subfolder: subfolder);
+    final dir = await _resolveAppVaultDirectory(subfolder: subfolder);
     final partFile = File('${dir.path}/.$taskId.part');
     var existingBytes = 0;
 
@@ -131,7 +157,6 @@ class IoPlatformSaver implements PlatformSaver {
         ? (isPartial ? existingBytes + contentLengthHeader : contentLengthHeader)
         : null;
 
-    // Server genuinely supports resume if it honored 206 OR advertised bytes + known length.
     final serverSupportsResume = isPartial ||
         (acceptRanges.contains('bytes') && totalBytes != null && totalBytes > 0);
 
@@ -162,7 +187,7 @@ class IoPlatformSaver implements PlatformSaver {
         bytesSinceTick += chunk.length;
 
         final nowMs = stopwatch.elapsedMilliseconds;
-        if (nowMs - lastTickMs >= 200) {
+        if (nowMs - lastTickMs >= 250) {
           final deltaSec = (nowMs - lastTickMs) / 1000.0;
           final speed = deltaSec > 0 ? bytesSinceTick / deltaSec : 0.0;
           bytesSinceTick = 0;
@@ -186,10 +211,25 @@ class IoPlatformSaver implements PlatformSaver {
       rethrow;
     }
 
-    // Finalize atomic rename to unique destination filename
     final finalFile = await _uniqueFile(dir, fileName);
     await partFile.rename(finalFile.path);
     final finalLen = await finalFile.length();
+
+    if (finalLen < 512) {
+      try {
+        await finalFile.delete();
+      } catch (_) {}
+      throw Exception(
+        'Upstream server returned an invalid/empty media file ($finalLen bytes). Try retrying or another link.',
+      );
+    }
+
+    // Export directly to system Gallery (Android MediaStore Movies/Music or iOS Photos)
+    final galleryRes = await saveExistingToGallery(
+      localFilePath: finalFile.path,
+      fileName: finalFile.uri.pathSegments.last,
+      isAudio: isAudio,
+    );
 
     onProgress(
       DownloadProgressUpdate(
@@ -204,6 +244,8 @@ class IoPlatformSaver implements PlatformSaver {
       localFilePath: finalFile.path,
       finalBytes: finalLen,
       supportsResume: serverSupportsResume,
+      savedToGallery: galleryRes.saved,
+      galleryLocation: galleryRes.location,
     );
   }
 
@@ -231,7 +273,7 @@ class IoPlatformSaver implements PlatformSaver {
     }
     if (taskId != null && taskId.isNotEmpty) {
       try {
-        final dir = await _resolveDownloadDirectory();
+        final dir = await _resolveAppVaultDirectory();
         final part = File('${dir.path}/.$taskId.part');
         if (await part.exists()) {
           await part.delete();
@@ -248,7 +290,7 @@ class IoPlatformSaver implements PlatformSaver {
 
   @override
   Future<StorageUsageInfo> getStorageUsage({String subfolder = 'GHOST'}) async {
-    final dir = await _resolveDownloadDirectory(subfolder: subfolder);
+    final dir = await _resolveAppVaultDirectory(subfolder: subfolder);
     var count = 0;
     var total = 0;
     if (await dir.exists()) {
@@ -259,11 +301,12 @@ class IoPlatformSaver implements PlatformSaver {
         }
       }
     }
+    final label = await getDownloadLocationLabel(subfolder: subfolder);
     return StorageUsageInfo(
-      locationLabel: dir.path,
+      locationLabel: label,
       fileCount: count,
       usedBytes: total,
-      supportsCustomLocation: true,
+      supportsCustomLocation: false,
     );
   }
 
