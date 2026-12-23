@@ -366,14 +366,15 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     label: 'To Gallery',
                     color: GhostColors.success,
                     onTap: () async {
-                      final ok = await dm.saveTaskToGallery(task);
+                      final res = await dm.saveTaskToGallery(task);
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              ok
-                                  ? 'Saved directly to Gallery!'
-                                  : 'Could not save to Gallery (check storage permission).',
+                              res.saved
+                                  ? 'Saved to ${res.location ?? 'Gallery'}!'
+                                  : (res.error ??
+                                      'Could not save to Gallery — check Photos permission in Settings.'),
                             ),
                           ),
                         );

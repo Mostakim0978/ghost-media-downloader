@@ -5,7 +5,7 @@ import '../models/download_task.dart';
 import '../models/favorite_item.dart';
 
 class StorageService {
-  static const String _keySettings = 'ghost_settings_v1';
+  static const String _keySettings = 'ghost_settings_v2';
   static const String _keyTasks = 'ghost_tasks_v1';
   static const String _keyFavorites = 'ghost_favorites_v1';
   static const String _keyTotalDownloads = 'ghost_stat_total_downloads';

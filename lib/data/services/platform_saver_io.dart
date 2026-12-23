@@ -54,13 +54,12 @@ class IoPlatformSaver implements PlatformSaver {
   }
 
   @override
-  Future<({bool saved, String? location})> saveExistingToGallery({
+  Future<({bool saved, String? location, String? error})> saveExistingToGallery({
     required String localFilePath,
     required String fileName,
     required bool isAudio,
   }) async {
     if (Platform.isAndroid) {
-      // On Android <= 9 legacy storage may need WRITE_EXTERNAL_STORAGE; Android 10+ MediaStore needs none.
       try {
         await Permission.storage.request();
       } catch (_) {}
@@ -79,12 +78,15 @@ class IoPlatformSaver implements PlatformSaver {
         return (
           saved: res['saved'] == true,
           location: res['location']?.toString(),
+          error: res['error']?.toString(),
         );
       }
-    } catch (_) {
-      // Fallback: file remains safely stored in local GHOST vault.
+    } on PlatformException catch (e) {
+      return (saved: false, location: null, error: e.message ?? e.code);
+    } catch (e) {
+      return (saved: false, location: null, error: e.toString());
     }
-    return (saved: false, location: null);
+    return (saved: false, location: null, error: 'Gallery export unavailable.');
   }
 
   @override

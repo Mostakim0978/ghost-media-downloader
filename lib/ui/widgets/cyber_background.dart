@@ -3,12 +3,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/ghost_colors.dart';
 
-/// Thermal-optimized Cyberpunk Liquid-Glass Backdrop.
-/// - Rich layered neon violet, cyan, and magenta plasma orbs + subtle grid are
-///   painted ONCE inside a RepaintBoundary (0% idle GPU load), providing vibrant
-///   luminous depth for Liquid Glass cards and the floating glass nav capsule to refract.
-/// - Optional floating particles (off by default for coolest thermals, toggleable
-///   in Settings) use flat circles with zero MaskFilter.blur passes at ~16 FPS.
+/// Thermal-safe Cyberpunk Liquid-Glass Backdrop.
+/// Renders rich, high-contrast neon violet, cyan, and magenta plasma light orbs
+/// ONCE inside a cached RepaintBoundary (0 FPS / 0% idle GPU load!) so the
+/// translucent Liquid Glass cards & floating nav capsule refract vibrant neon
+/// depth without heating the phone.
 class CyberBackground extends StatefulWidget {
   final Widget child;
   final bool enableParticles;
@@ -37,15 +36,15 @@ class _CyberBackgroundState extends State<CyberBackground>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     final rng = math.Random(42);
-    _particles = List.generate(14, (index) {
+    _particles = List.generate(12, (index) {
       final isCyan = index % 3 == 0;
       final isMagenta = index % 5 == 0;
       return _CyberParticle(
         x: rng.nextDouble(),
         y: rng.nextDouble(),
-        radius: 1.2 + rng.nextDouble() * 1.6,
-        speedY: 0.015 + rng.nextDouble() * 0.03,
-        driftX: (rng.nextDouble() - 0.5) * 0.03,
+        radius: 1.2 + rng.nextDouble() * 1.5,
+        speedY: 0.014 + rng.nextDouble() * 0.025,
+        driftX: (rng.nextDouble() - 0.5) * 0.025,
         phase: rng.nextDouble() * math.pi * 2,
         color: isMagenta
             ? GhostColors.cyberMagenta
@@ -73,7 +72,7 @@ class _CyberBackgroundState extends State<CyberBackground>
     _tickTimer?.cancel();
     _tickTimer = null;
     if (widget.enableParticles && _appVisible) {
-      _tickTimer = Timer.periodic(const Duration(milliseconds: 62), (_) {
+      _tickTimer = Timer.periodic(const Duration(milliseconds: 70), (_) {
         if (!mounted) return;
         setState(() {
           _phase = (_phase + 0.004) % 1.0;
@@ -93,17 +92,21 @@ class _CyberBackgroundState extends State<CyberBackground>
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
-        gradient: GhostColors.backgroundGradient,
+        gradient: LinearGradient(
+          colors: [Color(0xFF06040E), Color(0xFF0E0820), Color(0xFF090616)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
       ),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Static cached neon bokeh + cyber grid (painted once, 0 FPS idle GPU cost)
+          // Static cached neon refraction spheres (painted ONCE -> 0% idle GPU heat!)
           RepaintBoundary(
             child: CustomPaint(
               isComplex: true,
               willChange: false,
-              painter: _StaticLiquidBackdropPainter(
+              painter: _LiquidRefractionBackdropPainter(
                 glowIntensity: widget.glowIntensity,
               ),
             ),
@@ -146,63 +149,77 @@ class _CyberParticle {
   });
 }
 
-class _StaticLiquidBackdropPainter extends CustomPainter {
+class _LiquidRefractionBackdropPainter extends CustomPainter {
   final double glowIntensity;
-  const _StaticLiquidBackdropPainter({required this.glowIntensity});
+  const _LiquidRefractionBackdropPainter({required this.glowIntensity});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final g = glowIntensity.clamp(0.2, 1.5);
-    final maxDim = math.max(size.width, size.height);
+    final g = glowIntensity.clamp(0.3, 1.4);
+    final minDim = math.min(size.width, size.height);
 
-    // Top-left electric violet liquid light pool
-    final violetOrb = Paint()
+    // 1. Vibrant violet liquid orb behind top hero Liquid Glass card
+    final topViolet = Paint()
       ..shader = RadialGradient(
         colors: [
-          GhostColors.neonPurple.withValues(alpha: 0.24 * g),
-          GhostColors.electricViolet.withValues(alpha: 0.08 * g),
+          GhostColors.neonPurple.withValues(alpha: 0.42 * g),
+          GhostColors.electricViolet.withValues(alpha: 0.16 * g),
           Colors.transparent,
         ],
         stops: const [0.0, 0.45, 1.0],
       ).createShader(Rect.fromCircle(
-        center: Offset(size.width * 0.14, size.height * 0.12),
-        radius: maxDim * 0.48,
+        center: Offset(size.width * 0.15, size.height * 0.16),
+        radius: minDim * 0.65,
       ));
-    canvas.drawRect(Offset.zero & size, violetOrb);
+    canvas.drawRect(Offset.zero & size, topViolet);
 
-    // Mid-right cyber magenta highlight for liquid glass color refraction
-    final magentaOrb = Paint()
+    // 2. Electric cyan orb right-center for visible refraction through glass cards
+    final midCyan = Paint()
       ..shader = RadialGradient(
         colors: [
-          GhostColors.cyberMagenta.withValues(alpha: 0.15 * g),
+          GhostColors.neonCyan.withValues(alpha: 0.34 * g),
+          GhostColors.deepCyan.withValues(alpha: 0.12 * g),
+          Colors.transparent,
+        ],
+        stops: const [0.0, 0.48, 1.0],
+      ).createShader(Rect.fromCircle(
+        center: Offset(size.width * 0.88, size.height * 0.36),
+        radius: minDim * 0.56,
+      ));
+    canvas.drawRect(Offset.zero & size, midCyan);
+
+    // 3. Cyber magenta liquid glow lower-left
+    final lowerMagenta = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          GhostColors.cyberMagenta.withValues(alpha: 0.28 * g),
           Colors.transparent,
         ],
       ).createShader(Rect.fromCircle(
-        center: Offset(size.width * 0.90, size.height * 0.42),
-        radius: maxDim * 0.36,
+        center: Offset(size.width * 0.18, size.height * 0.78),
+        radius: minDim * 0.52,
       ));
-    canvas.drawRect(Offset.zero & size, magentaOrb);
+    canvas.drawRect(Offset.zero & size, lowerMagenta);
 
-    // Bottom neon cyan refraction orb right behind the floating Liquid Glass nav capsule
-    final cyanOrb = Paint()
+    // 4. Cyan-violet luminous bar behind floating Liquid Glass bottom nav
+    final bottomGlow = Paint()
       ..shader = RadialGradient(
         colors: [
-          GhostColors.neonCyan.withValues(alpha: 0.18 * g),
-          GhostColors.deepCyan.withValues(alpha: 0.06 * g),
+          GhostColors.neonCyan.withValues(alpha: 0.28 * g),
+          GhostColors.neonPurple.withValues(alpha: 0.12 * g),
           Colors.transparent,
         ],
-        stops: const [0.0, 0.5, 1.0],
       ).createShader(Rect.fromCircle(
-        center: Offset(size.width * 0.52, size.height * 0.92),
-        radius: maxDim * 0.42,
+        center: Offset(size.width * 0.62, size.height * 0.94),
+        radius: minDim * 0.48,
       ));
-    canvas.drawRect(Offset.zero & size, cyanOrb);
+    canvas.drawRect(Offset.zero & size, bottomGlow);
 
-    // Subtle cyberpunk coordinate grid
+    // Delicate geometric grid lines that bend/blur visibly behind frosted Liquid Glass
     final gridPaint = Paint()
-      ..color = GhostColors.neonPurple.withValues(alpha: 0.045 * g)
+      ..color = Colors.white.withValues(alpha: 0.04 * g)
       ..strokeWidth = 0.65;
-    const gridStep = 56.0;
+    const gridStep = 48.0;
     for (double x = 0; x < size.width; x += gridStep) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
     }
@@ -212,7 +229,7 @@ class _StaticLiquidBackdropPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _StaticLiquidBackdropPainter oldDelegate) =>
+  bool shouldRepaint(covariant _LiquidRefractionBackdropPainter oldDelegate) =>
       oldDelegate.glowIntensity != glowIntensity;
 }
 
@@ -244,7 +261,7 @@ class _LightParticlesPainter extends CustomPainter {
       final twinkle = 0.4 + 0.6 * (0.5 + 0.5 * math.sin(angle * 2 + p.phase));
 
       haloPaint.color = p.color.withValues(alpha: 0.16 * twinkle * g);
-      canvas.drawCircle(pos, p.radius * 2.3, haloPaint);
+      canvas.drawCircle(pos, p.radius * 2.2, haloPaint);
 
       corePaint.color = p.color.withValues(alpha: 0.8 * twinkle);
       canvas.drawCircle(pos, p.radius, corePaint);

@@ -24,7 +24,7 @@ class AppConstants {
   static const String appName = 'GHOST';
   static const String tagline = 'Download Beyond Limits';
   static const String developer = 'Mostakim';
-  static const String version = '1.0.2';
+  static const String version = '1.0.3';
   static const String copyright = '© 2026 Mostakim • GHOST Media Suite';
 
   /// Primary direct API endpoint (used on native mobile by default).

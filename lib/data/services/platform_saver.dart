@@ -66,7 +66,7 @@ abstract class PlatformSaver {
   });
 
   /// Exports an existing local file directly to the device Gallery / Music library.
-  Future<({bool saved, String? location})> saveExistingToGallery({
+  Future<({bool saved, String? location, String? error})> saveExistingToGallery({
     required String localFilePath,
     required String fileName,
     required bool isAudio,

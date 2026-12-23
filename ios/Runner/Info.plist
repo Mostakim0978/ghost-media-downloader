@@ -30,8 +30,10 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>GHOST saves downloaded videos directly to your Photos gallery.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>GHOST uses photo library access only when you explicitly share or save media to Photos.</string>
+	<string>GHOST saves downloaded videos directly to your Photos gallery.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>https</string>

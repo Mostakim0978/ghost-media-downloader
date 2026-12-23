@@ -27,7 +27,11 @@ import UIKit
             let args = call.arguments as? [String: Any],
             let path = args["path"] as? String
           else {
-            result(FlutterError(code: "INVALID_ARGS", message: "Missing path", details: nil))
+            result([
+              "saved": false,
+              "location": "Files",
+              "error": "Missing media file path."
+            ])
             return
           }
           let isAudio = (args["isAudio"] as? Bool) ?? false
@@ -42,54 +46,88 @@ import UIKit
 
   private func saveToPhotosGallery(path: String, isAudio: Bool, result: @escaping FlutterResult) {
     if isAudio {
-      // iOS Photos library only stores videos/images; audio is exposed in iOS Files -> On My iPhone/GHOST.
       result([
         "saved": false,
-        "location": "Files (On My iPhone/GHOST)"
+        "location": "Files (On My iPhone/GHOST)",
+        "error": "iOS Photos only supports videos; audio saved in Files → GHOST."
       ])
       return
     }
 
     let fileURL = URL(fileURLWithPath: path)
     guard FileManager.default.fileExists(atPath: path) else {
-      result(FlutterError(code: "NOT_FOUND", message: "Media file not found", details: nil))
+      result([
+        "saved": false,
+        "location": "Files",
+        "error": "Downloaded video file was not found on disk."
+      ])
       return
     }
 
     let performSave = {
       PHPhotoLibrary.shared().performChanges({
-        PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: fileURL)
+        let request = PHAssetCreationRequest.forAsset()
+        let options = PHAssetResourceCreationOptions()
+        options.shouldMoveFile = false
+        request.addResource(with: .video, fileURL: fileURL, options: options)
       }) { success, error in
-        DispatchQueue.main.async {
-          if success {
+        if success {
+          DispatchQueue.main.async {
             result([
               "saved": true,
               "location": "Photos Gallery"
             ])
-          } else {
-            result(
-              FlutterError(
-                code: "PHOTOS_ERROR",
-                message: error?.localizedDescription ?? "Could not save video to Photos",
-                details: nil
-              )
-            )
+          }
+        } else {
+          // Fallback to PHAssetChangeRequest for certain MP4 containers
+          PHPhotoLibrary.shared().performChanges({
+            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: fileURL)
+          }) { fallbackOk, fallbackErr in
+            DispatchQueue.main.async {
+              if fallbackOk {
+                result([
+                  "saved": true,
+                  "location": "Photos Gallery"
+                ])
+              } else {
+                let errMsg = fallbackErr?.localizedDescription
+                  ?? error?.localizedDescription
+                  ?? "iOS Photos could not import this video codec."
+                result([
+                  "saved": false,
+                  "location": "Files (On My iPhone/GHOST)",
+                  "error": errMsg
+                ])
+              }
+            }
           }
         }
       }
     }
 
-    PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-      if status == .authorized || status == .limited {
-        performSave()
-      } else {
-        DispatchQueue.main.async {
-          result([
-            "saved": false,
-            "location": "Files (On My iPhone/GHOST)"
-          ])
+    let currentStatus = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+    if currentStatus == .authorized || currentStatus == .limited {
+      performSave()
+    } else if currentStatus == .notDetermined {
+      PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+        if status == .authorized || status == .limited {
+          performSave()
+        } else {
+          DispatchQueue.main.async {
+            result([
+              "saved": false,
+              "location": "Files (On My iPhone/GHOST)",
+              "error": "Photos permission denied. Enable Photos access for GHOST in iPhone Settings."
+            ])
+          }
         }
       }
+    } else {
+      result([
+        "saved": false,
+        "location": "Files (On My iPhone/GHOST)",
+        "error": "Photos access is disabled. Enable it in iPhone Settings → GHOST → Photos."
+      ])
     }
   }
 }

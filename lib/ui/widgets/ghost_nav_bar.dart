@@ -86,27 +86,28 @@ class GhostBottomNavBar extends StatelessWidget {
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: BorderRadius.circular(28),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 9, sigmaY: 9),
+              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
               child: Container(
                 height: 68,
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(26),
+                  borderRadius: BorderRadius.circular(28),
                   gradient: const LinearGradient(
                     colors: [
-                      Color(0x33FFFFFF), // Liquid top specular reflection
-                      Color(0x99160E2B), // Frosted translucent violet lens
-                      Color(0xC20D081B), // Deep obsidian crystal base
+                      Color(0x4DFFFFFF), // Bright liquid specular glass top lip
+                      Color(0x3D1E133C), // Crystal translucent violet frost
+                      Color(0x660D091D), // Translucent obsidian lower curve
+                      Color(0x2E22D3EE), // Bottom cyan optical reflection
                     ],
-                    stops: [0.0, 0.25, 1.0],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
+                    stops: [0.0, 0.22, 0.78, 1.0],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
                   border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.24),
-                    width: 1.15,
+                    color: Colors.white.withValues(alpha: 0.42),
+                    width: 1.35,
                   ),
                 ),
                 child: Row(
@@ -117,22 +118,22 @@ class GhostBottomNavBar extends StatelessWidget {
                     final showBadge = i == 1 && activeDownloadsCount > 0;
                     return Expanded(
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(22),
                         onTap: () => onTap(i),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 220),
                           curve: Curves.easeOutCubic,
                           padding: const EdgeInsets.symmetric(vertical: 5),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(19),
+                            borderRadius: BorderRadius.circular(21),
                             gradient: selected
                                 ? LinearGradient(
                                     colors: [
-                                      Colors.white.withValues(alpha: 0.22),
+                                      Colors.white.withValues(alpha: 0.34),
                                       GhostColors.neonPurple
-                                          .withValues(alpha: 0.34),
+                                          .withValues(alpha: 0.36),
                                       GhostColors.neonCyan
-                                          .withValues(alpha: 0.24),
+                                          .withValues(alpha: 0.28),
                                     ],
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
@@ -140,8 +141,8 @@ class GhostBottomNavBar extends StatelessWidget {
                                 : null,
                             border: selected
                                 ? Border.all(
-                                    color: Colors.white.withValues(alpha: 0.36),
-                                    width: 1,
+                                    color: Colors.white.withValues(alpha: 0.58),
+                                    width: 1.15,
                                   )
                                 : null,
                           ),
@@ -348,7 +349,7 @@ class GhostSideRail extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Text(
-                  'GHOST v1.0.2 • Mostakim',
+                  'GHOST v1.0.3 • Mostakim',
                   style: TextStyle(
                     fontSize: 11,
                     color: GhostColors.textMuted.withValues(alpha: 0.8),

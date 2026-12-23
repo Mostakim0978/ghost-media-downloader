@@ -362,9 +362,12 @@ class DownloadManager extends ChangeNotifier {
         sourceUrl: task.sourceUrl,
       );
 
-  Future<bool> saveTaskToGallery(DownloadTask task) async {
+  Future<({bool saved, String? location, String? error})> saveTaskToGallery(
+      DownloadTask task) async {
     final path = task.localFilePath;
-    if (path == null || path.isEmpty) return false;
+    if (path == null || path.isEmpty) {
+      return (saved: false, location: null, error: 'Local file not found.');
+    }
     final res = await _saver.saveExistingToGallery(
       localFilePath: path,
       fileName: task.fileName,
@@ -379,7 +382,7 @@ class DownloadManager extends ChangeNotifier {
         ),
       );
     }
-    return res.saved;
+    return res;
   }
 
   Future<StorageUsageInfo> getStorageUsage() =>

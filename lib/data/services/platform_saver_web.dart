@@ -111,12 +111,12 @@ class WebPlatformSaver implements PlatformSaver {
   }
 
   @override
-  Future<({bool saved, String? location})> saveExistingToGallery({
+  Future<({bool saved, String? location, String? error})> saveExistingToGallery({
     required String localFilePath,
     required String fileName,
     required bool isAudio,
   }) async =>
-      (saved: false, location: null);
+      (saved: false, location: null, error: null);
 
   @override
   Future<void> deleteFile(String? path, {String? taskId}) async {

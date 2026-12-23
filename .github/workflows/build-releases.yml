@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag name (e.g. v1.0.0)'
+        description: 'Release tag name (e.g. v1.0.3)'
         required: false
-        default: 'v1.0.0'
+        default: 'v1.0.3'
 
 permissions:
   contents: write
@@ -42,29 +42,6 @@ jobs:
           flutter analyze
           flutter test
 
-      - name: Build Android Release APK
-        run: flutter build apk --release
-
-      - name: Build Flutter Web Release
-        run: |
-          flutter build web --release
-          cd build/web && zip -r ../../GHOST-web-bundle.zip .
-
-      - name: Prepare Android artifact
-        run: cp build/app/outputs/flutter-apk/app-release.apk GHOST-android-release.apk
-
-      - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: GHOST-Android-APK
-          path: GHOST-android-release.apk
-
-      - name: Upload Web bundle artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: GHOST-Web-Bundle
-          path: GHOST-web-bundle.zip
-
       - name: Determine release tag
         id: tag
         run: |
@@ -73,9 +50,33 @@ jobs:
           elif [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
             TAG="${{ github.event.inputs.release_tag }}"
           else
-            TAG="v1.0.0"
+            VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+            TAG="v${VER}"
           fi
           echo "name=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Build Android Release APK
+        run: flutter build apk --release
+
+      - name: Build Flutter Web Release
+        run: |
+          flutter build web --release
+          cd build/web && zip -r "../../GHOST-${{ steps.tag.outputs.name }}-web.zip" .
+
+      - name: Prepare Android artifact
+        run: cp build/app/outputs/flutter-apk/app-release.apk "GHOST-${{ steps.tag.outputs.name }}-android.apk"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GHOST-Android-APK
+          path: GHOST-*-android.apk
+
+      - name: Upload Web bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GHOST-Web-Bundle
+          path: GHOST-*-web.zip
 
       - name: Publish Android APK & Web Bundle to Public GitHub Release
         uses: softprops/action-gh-release@v2
@@ -83,20 +84,25 @@ jobs:
           tag_name: ${{ steps.tag.outputs.name }}
           name: "GHOST — Ultimate Media Downloader (${{ steps.tag.outputs.name }})"
           body: |
-            ## GHOST — Download Beyond Limits
+            ## GHOST — Download Beyond Limits (${{ steps.tag.outputs.name }})
             **Developer:** Mostakim
 
+            ### What's New in ${{ steps.tag.outputs.name }}
+            - **Direct Save to Gallery:** Videos automatically save to iPhone **Photos Gallery** (via `PHPhotoLibrary`) and Android **Gallery (`Movies/GHOST`)** via `MediaStore`.
+            - **Thermal-Safe Liquid Glass UI:** Translucent frosted Liquid Glass cards & floating capsule nav bar with crystal specular rim over a static `0 FPS` idle neon refraction backdrop (keeps phones cool!).
+            - **Reliable Video Preview:** Browser stream headers + automatic mobile temp-buffer fallback for chunked proxy streams.
+
             ### Attached Binaries
-            - **`GHOST-android-release.apk`** — Production Android release APK
-            - **`GHOST-ios-unsigned.ipa`** — Production iOS release IPA (attached automatically once macOS job finishes; install via AltStore / Sideloadly / TrollStore or sign in Xcode)
-            - **`GHOST-web-bundle.zip`** — Production Flutter Web bundle (extract into `build/web/` and serve via `backend/server.js`)
+            - **`GHOST-${{ steps.tag.outputs.name }}-ios-unsigned.ipa`** — iOS IPA (install via AltStore / Sideloadly / TrollStore or sign in Xcode)
+            - **`GHOST-${{ steps.tag.outputs.name }}-android.apk`** — Android Release APK
+            - **`GHOST-${{ steps.tag.outputs.name }}-web.zip`** — Production Flutter Web Bundle
           files: |
-            GHOST-android-release.apk
-            GHOST-web-bundle.zip
+            GHOST-${{ steps.tag.outputs.name }}-android.apk
+            GHOST-${{ steps.tag.outputs.name }}-web.zip
 
   build_ios_ipa:
     name: Build & Publish iOS IPA (macOS)
-    runs-on: macos-15
+    runs-on: macos-14
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -110,6 +116,19 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
 
+      - name: Determine release tag
+        id: tag
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          else
+            VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+            TAG="v${VER}"
+          fi
+          echo "name=$TAG" >> "$GITHUB_OUTPUT"
+
       - name: Install CocoaPods dependencies (if Podfile exists)
         run: |
           if [ -f ios/Podfile ]; then
@@ -119,31 +138,19 @@ jobs:
       - name: Build iOS Release (Unsigned)
         run: flutter build ios --release --no-codesign
 
-      - name: Package GHOST-ios-unsigned.ipa
+      - name: Package GHOST IPA
         run: |
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/Runner.app
-          zip -qry GHOST-ios-unsigned.ipa Payload
+          zip -qry "GHOST-${{ steps.tag.outputs.name }}-ios-unsigned.ipa" Payload
           rm -rf Payload
-          ls -lh GHOST-ios-unsigned.ipa
+          ls -lh "GHOST-${{ steps.tag.outputs.name }}-ios-unsigned.ipa"
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: GHOST-iOS-IPA
-          path: GHOST-ios-unsigned.ipa
-
-      - name: Determine release tag
-        id: tag
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-          elif [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
-            TAG="${{ github.event.inputs.release_tag }}"
-          else
-            TAG="v1.0.0"
-          fi
-          echo "name=$TAG" >> "$GITHUB_OUTPUT"
+          path: GHOST-*-ios-unsigned.ipa
 
       - name: Attach iOS IPA to Public GitHub Release
         uses: softprops/action-gh-release@v2
@@ -151,4 +158,4 @@ jobs:
           tag_name: ${{ steps.tag.outputs.name }}
           name: "GHOST — Ultimate Media Downloader (${{ steps.tag.outputs.name }})"
           files: |
-            GHOST-ios-unsigned.ipa
+            GHOST-${{ steps.tag.outputs.name }}-ios-unsigned.ipa
