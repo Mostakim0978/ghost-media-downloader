@@ -1,7 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/ghost_colors.dart';
 
+/// Thermal-optimized Anime Cyberpunk background.
+/// - Static gradient, neon plasma orbs, and grid are painted ONCE inside a
+///   RepaintBoundary (0 GPU cost on idle frames).
+/// - Optional floating particles use lightweight flat circles (zero MaskFilter.blur
+///   passes) throttled to ~18 FPS and pause automatically when app is backgrounded.
 class CyberBackground extends StatefulWidget {
   final Widget child;
   final bool enableParticles;
@@ -19,39 +25,67 @@ class CyberBackground extends StatefulWidget {
 }
 
 class _CyberBackgroundState extends State<CyberBackground>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+    with WidgetsBindingObserver {
+  Timer? _tickTimer;
+  double _phase = 0.0;
+  bool _appVisible = true;
   late final List<_CyberParticle> _particles;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 22),
-    )..repeat();
-
+    WidgetsBinding.instance.addObserver(this);
     final rng = math.Random(42);
-    _particles = List.generate(34, (index) {
+    _particles = List.generate(14, (index) {
       final isCyan = index % 3 == 0;
-      final isMagenta = index % 7 == 0;
+      final isMagenta = index % 5 == 0;
       return _CyberParticle(
         x: rng.nextDouble(),
         y: rng.nextDouble(),
-        radius: 1.0 + rng.nextDouble() * 2.2,
-        speedY: 0.04 + rng.nextDouble() * 0.11,
-        driftX: (rng.nextDouble() - 0.5) * 0.05,
+        radius: 1.2 + rng.nextDouble() * 1.6,
+        speedY: 0.015 + rng.nextDouble() * 0.03,
+        driftX: (rng.nextDouble() - 0.5) * 0.03,
         phase: rng.nextDouble() * math.pi * 2,
         color: isMagenta
             ? GhostColors.cyberMagenta
             : (isCyan ? GhostColors.neonCyan : GhostColors.neonPurple),
       );
     });
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant CyberBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enableParticles != widget.enableParticles) {
+      _syncTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appVisible = state == AppLifecycleState.resumed;
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    _tickTimer?.cancel();
+    _tickTimer = null;
+    if (widget.enableParticles && _appVisible) {
+      // ~16 FPS lightweight drift — imperceptibly smooth while keeping phone ice-cold.
+      _tickTimer = Timer.periodic(const Duration(milliseconds: 62), (_) {
+        if (!mounted) return;
+        setState(() {
+          _phase = (_phase + 0.004) % 1.0;
+        });
+      });
+    }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _tickTimer?.cancel();
     super.dispose();
   }
 
@@ -64,25 +98,26 @@ class _CyberBackgroundState extends State<CyberBackground>
       child: Stack(
         fit: StackFit.expand,
         children: [
+          // Static cached neon aura + cyber grid (painted once, zero per-frame GPU load)
+          RepaintBoundary(
+            child: CustomPaint(
+              isComplex: true,
+              willChange: false,
+              painter: _StaticCyberBackdropPainter(
+                glowIntensity: widget.glowIntensity,
+              ),
+            ),
+          ),
+          // Ultra-lightweight flat particle dots (no blur shaders)
           if (widget.enableParticles)
             RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: _controller,
-                builder: (context, _) {
-                  return CustomPaint(
-                    painter: _CyberParticlesPainter(
-                      progress: _controller.value,
-                      particles: _particles,
-                      glowIntensity: widget.glowIntensity,
-                    ),
-                  );
-                },
-              ),
-            )
-          else
-            CustomPaint(
-              painter: _StaticCyberGlowPainter(
-                glowIntensity: widget.glowIntensity,
+              child: CustomPaint(
+                willChange: true,
+                painter: _LightParticlesPainter(
+                  progress: _phase,
+                  particles: _particles,
+                  glowIntensity: widget.glowIntensity,
+                ),
               ),
             ),
           widget.child,
@@ -112,49 +147,62 @@ class _CyberParticle {
   });
 }
 
-class _StaticCyberGlowPainter extends CustomPainter {
+class _StaticCyberBackdropPainter extends CustomPainter {
   final double glowIntensity;
-  const _StaticCyberGlowPainter({required this.glowIntensity});
+  const _StaticCyberBackdropPainter({required this.glowIntensity});
 
   @override
   void paint(Canvas canvas, Size size) {
     final g = glowIntensity.clamp(0.2, 1.5);
+    final maxDim = math.max(size.width, size.height);
+
     final topOrb = Paint()
       ..shader = RadialGradient(
         colors: [
-          GhostColors.neonPurple.withValues(alpha: 0.14 * g),
+          GhostColors.neonPurple.withValues(alpha: 0.16 * g),
           Colors.transparent,
         ],
       ).createShader(Rect.fromCircle(
-        center: Offset(size.width * 0.15, size.height * 0.12),
-        radius: size.width * 0.55,
+        center: Offset(size.width * 0.16, size.height * 0.14),
+        radius: maxDim * 0.48,
       ));
     canvas.drawRect(Offset.zero & size, topOrb);
 
     final bottomOrb = Paint()
       ..shader = RadialGradient(
         colors: [
-          GhostColors.neonCyan.withValues(alpha: 0.10 * g),
+          GhostColors.neonCyan.withValues(alpha: 0.11 * g),
           Colors.transparent,
         ],
       ).createShader(Rect.fromCircle(
-        center: Offset(size.width * 0.88, size.height * 0.82),
-        radius: size.width * 0.55,
+        center: Offset(size.width * 0.86, size.height * 0.80),
+        radius: maxDim * 0.44,
       ));
     canvas.drawRect(Offset.zero & size, bottomOrb);
+
+    final gridPaint = Paint()
+      ..color = GhostColors.neonPurple.withValues(alpha: 0.04 * g)
+      ..strokeWidth = 0.7;
+    const gridStep = 56.0;
+    for (double x = 0; x < size.width; x += gridStep) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+    }
+    for (double y = 0; y < size.height; y += gridStep) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _StaticCyberGlowPainter oldDelegate) =>
+  bool shouldRepaint(covariant _StaticCyberBackdropPainter oldDelegate) =>
       oldDelegate.glowIntensity != glowIntensity;
 }
 
-class _CyberParticlesPainter extends CustomPainter {
+class _LightParticlesPainter extends CustomPainter {
   final double progress;
   final List<_CyberParticle> particles;
   final double glowIntensity;
 
-  const _CyberParticlesPainter({
+  const _LightParticlesPainter({
     required this.progress,
     required this.particles,
     required this.glowIntensity,
@@ -164,75 +212,29 @@ class _CyberParticlesPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final g = glowIntensity.clamp(0.2, 1.5);
     final angle = progress * math.pi * 2;
+    final haloPaint = Paint();
+    final corePaint = Paint();
 
-    // Soft drifting ambient neon plasma orbs
-    final orb1Center = Offset(
-      size.width * (0.16 + 0.05 * math.sin(angle)),
-      size.height * (0.14 + 0.04 * math.cos(angle)),
-    );
-    final orb1 = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          GhostColors.neonPurple.withValues(alpha: 0.17 * g),
-          Colors.transparent,
-        ],
-      ).createShader(Rect.fromCircle(
-        center: orb1Center,
-        radius: math.max(size.width, size.height) * 0.45,
-      ));
-    canvas.drawRect(Offset.zero & size, orb1);
-
-    final orb2Center = Offset(
-      size.width * (0.86 + 0.04 * math.cos(angle)),
-      size.height * (0.78 + 0.05 * math.sin(angle)),
-    );
-    final orb2 = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          GhostColors.neonCyan.withValues(alpha: 0.12 * g),
-          Colors.transparent,
-        ],
-      ).createShader(Rect.fromCircle(
-        center: orb2Center,
-        radius: math.max(size.width, size.height) * 0.42,
-      ));
-    canvas.drawRect(Offset.zero & size, orb2);
-
-    // Subtle cyberpunk grid lines
-    final gridPaint = Paint()
-      ..color = GhostColors.neonPurple.withValues(alpha: 0.045 * g)
-      ..strokeWidth = 0.7;
-    const gridStep = 48.0;
-    for (double x = 0; x < size.width; x += gridStep) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-    for (double y = 0; y < size.height; y += gridStep) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    // Floating luminous particles
     for (final p in particles) {
-      final dy = (p.y - progress * p.speedY * 3.0) % 1.0;
+      final dy = (p.y - progress * p.speedY * 4.0) % 1.0;
       final normY = dy < 0 ? dy + 1.0 : dy;
       final dx = (p.x + math.sin(angle + p.phase) * p.driftX) % 1.0;
       final normX = dx < 0 ? dx + 1.0 : dx;
 
       final pos = Offset(normX * size.width, normY * size.height);
-      final twinkle = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(angle * 2 + p.phase));
+      final twinkle = 0.4 + 0.6 * (0.5 + 0.5 * math.sin(angle * 2 + p.phase));
 
-      final halo = Paint()
-        ..color = p.color.withValues(alpha: 0.22 * twinkle * g)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
-      canvas.drawCircle(pos, p.radius * 2.4, halo);
+      // Lightweight soft outer ring (no Gaussian MaskFilter.blur!)
+      haloPaint.color = p.color.withValues(alpha: 0.16 * twinkle * g);
+      canvas.drawCircle(pos, p.radius * 2.3, haloPaint);
 
-      final core = Paint()
-        ..color = p.color.withValues(alpha: 0.85 * twinkle);
-      canvas.drawCircle(pos, p.radius, core);
+      corePaint.color = p.color.withValues(alpha: 0.8 * twinkle);
+      canvas.drawCircle(pos, p.radius, corePaint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _CyberParticlesPainter oldDelegate) =>
+  bool shouldRepaint(covariant _LightParticlesPainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.glowIntensity != glowIntensity;
 }

@@ -1,7 +1,8 @@
-import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/ghost_colors.dart';
 
+/// GPU-friendly frosted glass card (uses layered translucent gradients &
+/// luminous neon borders instead of expensive live BackdropFilter framebuffer blurs).
 class GlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -20,53 +21,45 @@ class GlassCard extends StatelessWidget {
     this.borderRadius = 18,
     this.borderColor,
     this.highlightGlow = false,
-    this.blurBackground = true,
+    this.blurBackground = false,
     this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final effectiveBorder =
-        borderColor ?? GhostColors.neonPurple.withValues(alpha: highlightGlow ? 0.55 : 0.24);
+    final effectiveBorder = borderColor ??
+        GhostColors.neonPurple.withValues(alpha: highlightGlow ? 0.55 : 0.25);
 
-    final content = Container(
+    Widget body = Container(
       padding: padding,
       decoration: BoxDecoration(
-        gradient: GhostColors.cardSurfaceGradient,
+        gradient: const LinearGradient(
+          colors: [Color(0xE01B1334), Color(0xD9100B22)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: effectiveBorder, width: highlightGlow ? 1.25 : 1),
+        border: Border.all(
+          color: effectiveBorder,
+          width: highlightGlow ? 1.2 : 1,
+        ),
         boxShadow: highlightGlow
             ? [
                 BoxShadow(
-                  color: GhostColors.neonPurple.withValues(alpha: 0.22),
-                  blurRadius: 20,
+                  color: GhostColors.neonPurple.withValues(alpha: 0.20),
+                  blurRadius: 16,
                   spreadRadius: -2,
                 ),
-                BoxShadow(
-                  color: GhostColors.neonCyan.withValues(alpha: 0.12),
-                  blurRadius: 24,
-                  offset: const Offset(4, 4),
-                ),
               ]
-            : [
+            : const [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.28),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
+                  color: Color(0x40000000),
+                  blurRadius: 10,
+                  offset: Offset(0, 4),
                 ),
               ],
       ),
       child: child,
-    );
-
-    Widget body = ClipRRect(
-      borderRadius: BorderRadius.circular(borderRadius),
-      child: blurBackground
-          ? BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-              child: content,
-            )
-          : content,
     );
 
     if (onTap != null) {

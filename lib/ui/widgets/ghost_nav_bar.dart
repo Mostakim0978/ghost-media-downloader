@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/ghost_colors.dart';
 import 'ghost_logo.dart';
@@ -66,28 +65,24 @@ class GhostBottomNavBar extends StatelessWidget {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(22),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: Container(
-              height: 66,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xD9110B22),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: GhostColors.neonPurple.withValues(alpha: 0.35),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: GhostColors.neonPurple.withValues(alpha: 0.22),
-                    blurRadius: 20,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
+        child: Container(
+          height: 66,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xF0110B22),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: GhostColors.neonPurple.withValues(alpha: 0.38),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: GhostColors.neonPurple.withValues(alpha: 0.18),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
               ),
-              child: Row(
+            ],
+          ),
+          child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: List.generate(kGhostNavItems.length, (i) {
                   final item = kGhostNavItems[i];
@@ -185,8 +180,6 @@ class GhostBottomNavBar extends StatelessWidget {
                   );
                 }),
               ),
-            ),
-          ),
         ),
       ),
     );

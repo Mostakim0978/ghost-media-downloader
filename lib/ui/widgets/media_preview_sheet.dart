@@ -24,12 +24,16 @@ class MediaPreviewSheet extends StatefulWidget {
 
 class _MediaPreviewSheetState extends State<MediaPreviewSheet> {
   late MediaFormatItem _selected;
+  bool _initializedSelection = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final controller = GhostScope.of(context);
-    _selected = controller.pickPreferredFormat(widget.media);
+    if (!_initializedSelection) {
+      final controller = GhostScope.of(context);
+      _selected = controller.pickPreferredFormat(widget.media);
+      _initializedSelection = true;
+    }
   }
 
   @override

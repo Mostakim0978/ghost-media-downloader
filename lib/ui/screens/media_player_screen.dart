@@ -1,13 +1,14 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/ghost_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/services/app_controller.dart';
-import '../widgets/cyber_background.dart';
 import '../widgets/cyber_loader.dart';
 import '../widgets/glass_card.dart';
 import 'video_controller_factory.dart';
@@ -44,7 +45,12 @@ class MediaPlayerScreen extends StatefulWidget {
 
 class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
   VideoPlayerController? _controller;
+  CancelToken? _bufferCancelToken;
+  String? _tempPreviewFilePath;
+
   bool _initializing = true;
+  String _loadingStatus = 'Connecting to media stream...';
+  double? _bufferProgress;
   String? _error;
   bool _showControls = true;
   bool _fullscreen = false;
@@ -53,6 +59,11 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
   Timer? _hideTimer;
 
   static const List<double> _speedOptions = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+  static const Map<String, String> _streamHeaders = {
+    'User-Agent':
+        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+    'Accept': '*/*',
+  };
 
   @override
   void initState() {
@@ -60,58 +71,160 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
     _initPlayer();
   }
 
+  Future<void> _disposeCurrentController() async {
+    final old = _controller;
+    _controller = null;
+    if (old != null) {
+      await old.dispose();
+    }
+  }
+
   Future<void> _initPlayer() async {
+    _bufferCancelToken?.cancel();
+    await _disposeCurrentController();
+
+    if (!mounted) return;
     setState(() {
       _initializing = true;
+      _loadingStatus = 'Connecting to media stream...';
+      _bufferProgress = null;
       _error = null;
     });
 
-    VideoPlayerController? ctrl;
-    try {
-      if (!kIsWeb &&
-          widget.localFilePath != null &&
-          widget.localFilePath!.isNotEmpty) {
-        ctrl = createLocalVideoController(widget.localFilePath!);
+    // 1. Prefer existing local downloaded file on Android/iOS
+    if (!kIsWeb &&
+        widget.localFilePath != null &&
+        widget.localFilePath!.isNotEmpty) {
+      final localCtrl = createLocalVideoController(widget.localFilePath!);
+      if (localCtrl != null) {
+        final ok = await _attachAndStart(localCtrl);
+        if (ok) return;
       }
-      if (ctrl == null &&
-          widget.networkUrl != null &&
-          widget.networkUrl!.isNotEmpty) {
-        ctrl = VideoPlayerController.networkUrl(Uri.parse(widget.networkUrl!));
-      }
+    }
 
-      if (ctrl == null) {
+    final netUrl = widget.networkUrl?.trim();
+    if (netUrl == null || netUrl.isEmpty) {
+      if (mounted) {
         setState(() {
           _initializing = false;
           _error = 'No playable media file or stream URL is available.';
         });
-        return;
+      }
+      return;
+    }
+
+    // 2. Try direct ExoPlayer / AVPlayer / HTML5 network stream with browser headers
+    try {
+      final directCtrl = VideoPlayerController.networkUrl(
+        Uri.parse(netUrl),
+        httpHeaders: _streamHeaders,
+        formatHint: VideoFormat.other,
+      );
+      final ok = await _attachAndStart(
+        directCtrl,
+        timeout: const Duration(seconds: 12),
+      );
+      if (ok) return;
+    } catch (_) {
+      // Fall through to local preview cache buffering on mobile
+    }
+
+    // 3. Mobile smart fallback: buffer chunked / Range-less proxy stream to temp file
+    if (!kIsWeb) {
+      final token = CancelToken();
+      _bufferCancelToken = token;
+      if (mounted) {
+        setState(() {
+          _loadingStatus = 'Buffering preview for smooth playback...';
+          _bufferProgress = null;
+        });
       }
 
-      _controller = ctrl;
-      ctrl.addListener(_onPlayerUpdate);
-      await ctrl.initialize();
+      try {
+        final cachedPath = await bufferPreviewToTempFile(
+          url: netUrl,
+          extension: widget.format,
+          cancelToken: token,
+          onProgress: (received, total) {
+            if (!mounted) return;
+            setState(() {
+              _loadingStatus = total != null && total > 0
+                  ? 'Buffering preview... ${GhostFormatters.formatBytes(received)} / ${GhostFormatters.formatBytes(total)}'
+                  : 'Buffering preview... ${GhostFormatters.formatBytes(received)}';
+              _bufferProgress = (total != null && total > 0)
+                  ? (received / total).clamp(0.0, 1.0)
+                  : null;
+            });
+          },
+        );
+
+        if (!mounted || token.isCancelled) return;
+        if (cachedPath != null) {
+          _tempPreviewFilePath = cachedPath;
+          final fileCtrl = createLocalVideoController(cachedPath);
+          if (fileCtrl != null) {
+            final ok = await _attachAndStart(fileCtrl);
+            if (ok) return;
+          }
+        }
+      } on DioException catch (e) {
+        if (e.type == DioExceptionType.cancel) return;
+        if (mounted) {
+          setState(() {
+            _initializing = false;
+            _error =
+                'Could not load media stream. The link may have expired — try re-extracting the URL.\n(${e.message ?? e.type.name})';
+          });
+        }
+        return;
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _initializing = false;
+            _error = e.toString().replaceFirst('Exception: ', '');
+          });
+        }
+        return;
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _initializing = false;
+        _error =
+            'Preview playback could not start. The stream link may have expired or the upstream host returned an unsupported format.';
+      });
+    }
+  }
+
+  Future<bool> _attachAndStart(
+    VideoPlayerController ctrl, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    try {
+      await ctrl.initialize().timeout(timeout);
+      if (!mounted) {
+        await ctrl.dispose();
+        return false;
+      }
+      if (ctrl.value.hasError) {
+        await ctrl.dispose();
+        return false;
+      }
       await ctrl.setVolume(_volume);
       await ctrl.setPlaybackSpeed(_speed);
       await ctrl.play();
 
-      if (mounted) {
-        setState(() => _initializing = false);
-        _scheduleHideControls();
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _initializing = false;
-          _error =
-              'Playback could not start. The stream link may have expired or the codec is unsupported on this device.\n($e)';
-        });
-      }
+      _controller = ctrl;
+      setState(() => _initializing = false);
+      _scheduleHideControls();
+      return true;
+    } catch (_) {
+      try {
+        await ctrl.dispose();
+      } catch (_) {}
+      return false;
     }
-  }
-
-  void _onPlayerUpdate() {
-    if (!mounted) return;
-    setState(() {});
   }
 
   void _scheduleHideControls() {
@@ -143,7 +256,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
     final dur = ctrl.value.duration;
     var target = ctrl.value.position + delta;
     if (target < Duration.zero) target = Duration.zero;
-    if (target > dur) target = dur;
+    if (dur > Duration.zero && target > dur) target = dur;
     await ctrl.seekTo(target);
     _scheduleHideControls();
   }
@@ -182,6 +295,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _bufferCancelToken?.cancel();
     if (_fullscreen && !kIsWeb) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       SystemChrome.setPreferredOrientations([
@@ -191,8 +305,8 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
         DeviceOrientation.landscapeRight,
       ]);
     }
-    _controller?.removeListener(_onPlayerUpdate);
     _controller?.dispose();
+    unawaited(deleteTempPreviewFile(_tempPreviewFilePath));
     super.dispose();
   }
 
@@ -201,118 +315,150 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
     final app = GhostScope.of(context);
     final ctrl = _controller;
     final initialized = ctrl != null && ctrl.value.isInitialized;
-    final duration = initialized ? ctrl.value.duration : Duration.zero;
-    final position = initialized ? ctrl.value.position : Duration.zero;
 
+    // Static obsidian background keeps GPU/CPU cool during hardware video decoding.
     return Scaffold(
-      backgroundColor: Colors.black,
-      body: CyberBackground(
-        enableParticles: app.settings.enableParticles && !_fullscreen,
-        glowIntensity: app.settings.glowIntensity,
-        child: SafeArea(
-          top: !_fullscreen,
-          bottom: !_fullscreen,
-          child: Column(
-            children: [
-              if (!_fullscreen) _buildTopBar(context, app),
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    setState(() => _showControls = !_showControls);
-                    if (_showControls) _scheduleHideControls();
-                  },
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      if (_initializing)
-                        const CyberLoader(size: 56, label: 'Initializing media stream...')
-                      else if (_error != null)
-                        _buildErrorState()
-                      else if (widget.isAudioOnly)
-                        _buildAudioVisualizer(initialized && ctrl.value.isPlaying)
-                      else if (initialized)
-                        Center(
-                          child: AspectRatio(
-                            aspectRatio: ctrl.value.aspectRatio > 0
-                                ? ctrl.value.aspectRatio
-                                : 16 / 9,
-                            child: VideoPlayer(ctrl),
-                          ),
-                        ),
-
-                      if (!_initializing && _error == null && initialized && _showControls)
-                        Positioned.fill(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  Colors.black.withValues(alpha: 0.65),
-                                  Colors.transparent,
-                                  Colors.black.withValues(alpha: 0.85),
-                                ],
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
+      backgroundColor: GhostColors.voidBlack,
+      body: SafeArea(
+        top: !_fullscreen,
+        bottom: !_fullscreen,
+        child: Column(
+          children: [
+            if (!_fullscreen) _buildTopBar(context, app),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  setState(() => _showControls = !_showControls);
+                  if (_showControls) _scheduleHideControls();
+                },
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (_initializing)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 32),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CyberLoader(size: 52, label: _loadingStatus),
+                            if (_bufferProgress != null) ...[
+                              const SizedBox(height: 16),
+                              SizedBox(
+                                width: 220,
+                                child: NeonProgressBar(value: _bufferProgress),
                               ),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                if (_fullscreen)
-                                  _buildTopBar(context, app)
-                                else
-                                  const SizedBox(height: 8),
-                                // Center transport controls
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    _transportButton(
-                                      Icons.replay_10_rounded,
-                                      () => _seekBy(const Duration(seconds: -10)),
-                                    ),
-                                    const SizedBox(width: 22),
-                                    InkWell(
-                                      onTap: _togglePlayPause,
-                                      borderRadius: BorderRadius.circular(40),
-                                      child: Container(
-                                        width: 68,
-                                        height: 68,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          gradient: GhostColors.primaryGradient,
-                                          boxShadow: GhostColors.neonGlow(
-                                            color: GhostColors.neonCyan,
-                                            blur: 22,
-                                          ),
-                                        ),
-                                        child: Icon(
-                                          ctrl.value.isPlaying
-                                              ? Icons.pause_rounded
-                                              : Icons.play_arrow_rounded,
-                                          color: Colors.white,
-                                          size: 38,
-                                        ),
+                            ],
+                          ],
+                        ),
+                      )
+                    else if (_error != null)
+                      _buildErrorState()
+                    else if (initialized)
+                      ValueListenableBuilder<VideoPlayerValue>(
+                        valueListenable: ctrl,
+                        builder: (context, value, _) {
+                          if (value.hasError) {
+                            return _buildErrorState(
+                              overrideMessage: value.errorDescription,
+                            );
+                          }
+                          return Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              if (widget.isAudioOnly)
+                                _buildAudioVisualizer(value.isPlaying)
+                              else
+                                Center(
+                                  child: AspectRatio(
+                                    aspectRatio: value.aspectRatio > 0
+                                        ? value.aspectRatio
+                                        : 16 / 9,
+                                    child: VideoPlayer(ctrl),
+                                  ),
+                                ),
+                              if (_showControls)
+                                Positioned.fill(
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          Colors.black.withValues(alpha: 0.65),
+                                          Colors.transparent,
+                                          Colors.black.withValues(alpha: 0.85),
+                                        ],
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
                                       ),
                                     ),
-                                    const SizedBox(width: 22),
-                                    _transportButton(
-                                      Icons.forward_10_rounded,
-                                      () => _seekBy(const Duration(seconds: 10)),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        if (_fullscreen)
+                                          _buildTopBar(context, app)
+                                        else
+                                          const SizedBox(height: 8),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            _transportButton(
+                                              Icons.replay_10_rounded,
+                                              () => _seekBy(
+                                                  const Duration(seconds: -10)),
+                                            ),
+                                            const SizedBox(width: 22),
+                                            InkWell(
+                                              onTap: _togglePlayPause,
+                                              borderRadius:
+                                                  BorderRadius.circular(40),
+                                              child: Container(
+                                                width: 66,
+                                                height: 66,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  gradient:
+                                                      GhostColors.primaryGradient,
+                                                  boxShadow: GhostColors.neonGlow(
+                                                    color: GhostColors.neonCyan,
+                                                    blur: 18,
+                                                  ),
+                                                ),
+                                                child: Icon(
+                                                  value.isPlaying
+                                                      ? Icons.pause_rounded
+                                                      : Icons.play_arrow_rounded,
+                                                  color: Colors.white,
+                                                  size: 36,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 22),
+                                            _transportButton(
+                                              Icons.forward_10_rounded,
+                                              () => _seekBy(
+                                                  const Duration(seconds: 10)),
+                                            ),
+                                          ],
+                                        ),
+                                        _buildBottomControls(
+                                          value.duration,
+                                          value.position,
+                                        ),
+                                      ],
                                     ),
-                                  ],
+                                  ),
                                 ),
-                                // Bottom controls bar
-                                _buildBottomControls(duration, position),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+                            ],
+                          );
+                        },
+                      ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -325,7 +471,8 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
         children: [
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
+            icon:
+                const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
           ),
           Expanded(
             child: Column(
@@ -361,7 +508,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
             tooltip: 'Share',
             onPressed: () => app.saver.shareMedia(
               title: widget.title,
-              localFilePath: widget.localFilePath,
+              localFilePath: widget.localFilePath ?? _tempPreviewFilePath,
               sourceUrl: widget.sourceUrl,
             ),
             icon: const Icon(Icons.share_rounded, color: GhostColors.neonCyan),
@@ -372,7 +519,8 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
   }
 
   Widget _buildBottomControls(Duration duration, Duration position) {
-    final maxMs = duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1.0;
+    final maxMs =
+        duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1.0;
     final curMs = position.inMilliseconds.clamp(0, maxMs.toInt()).toDouble();
 
     return Padding(
@@ -409,7 +557,6 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                 ),
               ),
               const Spacer(),
-              // Volume toggle & mini slider
               IconButton(
                 tooltip: _volume > 0 ? 'Mute' : 'Unmute',
                 onPressed: () => _setVolume(_volume > 0 ? 0.0 : 1.0),
@@ -424,7 +571,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                 ),
               ),
               SizedBox(
-                width: 82,
+                width: 78,
                 child: SliderTheme(
                   data: SliderTheme.of(context).copyWith(
                     activeTrackColor: GhostColors.neonPurple,
@@ -441,7 +588,6 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                   ),
                 ),
               ),
-              // Playback speed selector
               PopupMenuButton<double>(
                 tooltip: 'Playback Speed',
                 color: GhostColors.elevatedCard,
@@ -456,7 +602,8 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                             color: s == _speed
                                 ? GhostColors.neonCyan
                                 : GhostColors.textPrimary,
-                            fontWeight: s == _speed ? FontWeight.w700 : FontWeight.w500,
+                            fontWeight:
+                                s == _speed ? FontWeight.w700 : FontWeight.w500,
                           ),
                         ),
                       ),
@@ -508,7 +655,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: GhostColors.deepObsidian.withValues(alpha: 0.7),
+          color: GhostColors.deepObsidian.withValues(alpha: 0.75),
           border: Border.all(color: GhostColors.neonPurple.withValues(alpha: 0.45)),
         ),
         child: Icon(icon, color: Colors.white, size: 26),
@@ -521,15 +668,10 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Container(
-          width: 190,
-          height: 190,
+          width: 184,
+          height: 184,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            boxShadow: GhostColors.neonGlow(
-              color: isPlaying ? GhostColors.cyberMagenta : GhostColors.neonPurple,
-              blur: 32,
-              opacity: 0.45,
-            ),
             border: Border.all(color: GhostColors.neonCyan, width: 2),
           ),
           child: ClipOval(
@@ -574,7 +716,8 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
     );
   }
 
-  Widget _buildErrorState() {
+  Widget _buildErrorState({String? overrideMessage}) {
+    final msg = overrideMessage ?? _error ?? 'Playback failed.';
     return Padding(
       padding: const EdgeInsets.all(24),
       child: GlassCard(
@@ -583,18 +726,41 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, color: GhostColors.error, size: 42),
+            const Icon(Icons.error_outline_rounded,
+                color: GhostColors.error, size: 42),
             const SizedBox(height: 12),
             Text(
-              _error ?? 'Playback failed.',
+              msg,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: GhostColors.textPrimary, fontSize: 13.5),
+              style: const TextStyle(
+                color: GhostColors.textPrimary,
+                fontSize: 13.5,
+                height: 1.4,
+              ),
             ),
             const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: _initPlayer,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Retry Playback'),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton.icon(
+                  onPressed: _initPlayer,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Retry Preview'),
+                ),
+                if (widget.networkUrl != null && widget.networkUrl!.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      final uri = Uri.tryParse(widget.networkUrl!);
+                      if (uri != null) {
+                        launchUrl(uri, mode: LaunchMode.externalApplication);
+                      }
+                    },
+                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    label: const Text('Open in Browser'),
+                  ),
+              ],
             ),
           ],
         ),
@@ -635,7 +801,8 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                 ),
             ],
             if (widget.fileSizeBytes != null && widget.fileSizeBytes! > 0)
-              _infoRow('File Size', GhostFormatters.formatBytes(widget.fileSizeBytes!)),
+              _infoRow(
+                  'File Size', GhostFormatters.formatBytes(widget.fileSizeBytes!)),
             if (widget.localFilePath != null)
               _infoRow('Local File', widget.localFilePath!),
             if (widget.sourceUrl != null) _infoRow('Source URL', widget.sourceUrl!),

@@ -5,6 +5,9 @@ import '../../core/theme/ghost_colors.dart';
 
 enum MascotMood { idle, analyzing, downloading, ready, error }
 
+/// Original cyberpunk anime mascot widget.
+/// Keeps idle frames at 0 FPS GPU load and animates its neon cyber-ring
+/// ONLY while actively analyzing or downloading to prevent phone heating.
 class GhostMascotWidget extends StatefulWidget {
   final double size;
   final MascotMood mood;
@@ -24,26 +27,37 @@ class GhostMascotWidget extends StatefulWidget {
 }
 
 class _GhostMascotWidgetState extends State<GhostMascotWidget>
-    with TickerProviderStateMixin {
-  late final AnimationController _floatCtrl;
+    with SingleTickerProviderStateMixin {
   late final AnimationController _ringCtrl;
+
+  bool get _shouldAnimate =>
+      widget.mood == MascotMood.analyzing ||
+      widget.mood == MascotMood.downloading;
 
   @override
   void initState() {
     super.initState();
-    _floatCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2800),
-    )..repeat(reverse: true);
     _ringCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 7),
-    )..repeat();
+      duration: const Duration(seconds: 4),
+    );
+    if (_shouldAnimate) {
+      _ringCtrl.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant GhostMascotWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_shouldAnimate && !_ringCtrl.isAnimating) {
+      _ringCtrl.repeat();
+    } else if (!_shouldAnimate && _ringCtrl.isAnimating) {
+      _ringCtrl.stop();
+    }
   }
 
   @override
   void dispose() {
-    _floatCtrl.dispose();
     _ringCtrl.dispose();
     super.dispose();
   }
@@ -82,92 +96,84 @@ class _GhostMascotWidgetState extends State<GhostMascotWidget>
   Widget build(BuildContext context) {
     final ringColor = _moodColor;
 
-    final avatar = AnimatedBuilder(
-      animation: Listenable.merge([_floatCtrl, _ringCtrl]),
-      builder: (context, child) {
-        final dy = math.sin(_floatCtrl.value * math.pi) * -5.0;
-        return Transform.translate(
-          offset: Offset(0, dy),
-          child: SizedBox(
-            width: widget.size + 16,
-            height: widget.size + 16,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                // Rotating cyberpunk neon halo
-                Transform.rotate(
+    final staticRing = Container(
+      width: widget.size + 10,
+      height: widget.size + 10,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: SweepGradient(
+          colors: [
+            ringColor,
+            GhostColors.neonPurple,
+            GhostColors.cyberMagenta,
+            GhostColors.neonCyan,
+            ringColor,
+          ],
+        ),
+      ),
+    );
+
+    final avatar = RepaintBoundary(
+      child: SizedBox(
+        width: widget.size + 14,
+        height: widget.size + 14,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            if (_shouldAnimate)
+              AnimatedBuilder(
+                animation: _ringCtrl,
+                child: staticRing,
+                builder: (_, child) => Transform.rotate(
                   angle: _ringCtrl.value * math.pi * 2,
-                  child: Container(
-                    width: widget.size + 12,
-                    height: widget.size + 12,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: SweepGradient(
-                        colors: [
-                          ringColor,
-                          GhostColors.neonPurple,
-                          Colors.transparent,
-                          GhostColors.neonCyan,
-                          ringColor,
-                        ],
-                      ),
-                    ),
-                  ),
+                  child: child,
                 ),
-                // Inner cutout
-                Container(
-                  width: widget.size + 6,
-                  height: widget.size + 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: GhostColors.deepObsidian,
-                    boxShadow: [
-                      BoxShadow(
-                        color: ringColor.withValues(alpha: 0.35),
-                        blurRadius: 18,
-                      ),
-                    ],
+              )
+            else
+              staticRing,
+            Container(
+              width: widget.size + 5,
+              height: widget.size + 5,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: GhostColors.deepObsidian,
+                boxShadow: [
+                  BoxShadow(
+                    color: ringColor.withValues(alpha: 0.28),
+                    blurRadius: 12,
                   ),
-                ),
-                // Original anime girl mascot portrait
-                ClipOval(
-                  child: SizedBox(
-                    width: widget.size,
-                    height: widget.size,
-                    child: Image.asset(
-                      AppConstants.mascotAsset,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ),
-                // Live indicator dot
-                Positioned(
-                  right: 6,
-                  bottom: 8,
-                  child: Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: ringColor,
-                      border: Border.all(
-                        color: GhostColors.deepObsidian,
-                        width: 2.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: ringColor.withValues(alpha: 0.7),
-                          blurRadius: 8,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        );
-      },
+            ClipOval(
+              child: SizedBox(
+                width: widget.size,
+                height: widget.size,
+                child: Image.asset(
+                  AppConstants.mascotAsset,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+            Positioned(
+              right: 5,
+              bottom: 6,
+              child: Container(
+                width: 13,
+                height: 13,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: ringColor,
+                  border: Border.all(
+                    color: GhostColors.deepObsidian,
+                    width: 2.2,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
 
     if (widget.compact) {
@@ -182,7 +188,7 @@ class _GhostMascotWidgetState extends State<GhostMascotWidget>
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
-            color: GhostColors.twilightSurface.withValues(alpha: 0.85),
+            color: GhostColors.twilightSurface.withValues(alpha: 0.9),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: ringColor.withValues(alpha: 0.45)),
           ),
