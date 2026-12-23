@@ -1,0 +1,35 @@
+name: ghost_downloader
+description: "GHOST — Ultimate Media Downloader with Anime Cyberpunk UI by Mostakim."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  dio: ^5.11.1
+  shared_preferences: ^2.5.6
+  path_provider: ^2.1.7
+  video_player: ^2.14.1
+  url_launcher: ^6.3.3
+  share_plus: ^13.3.1
+  google_fonts: ^9.0.0
+  webview_flutter: ^4.14.1
+  permission_handler: ^13.1.1
+  web: ^1.1.2
+  intl: ^0.20.3
+  uuid: ^4.7.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/

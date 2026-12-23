@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="GHOST — Download Beyond Limits. Premium Anime Cyberpunk cross-platform media downloader by Mostakim.">
+  <meta name="theme-color" content="#06040D">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GHOST">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+  <title>GHOST — Download Beyond Limits</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 20% 20%, #160c2d 0%, #06040d 65%);
+      overflow: hidden;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    #ghost-boot {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      color: #f8fafc;
+      z-index: 9999;
+      transition: opacity 0.35s ease;
+    }
+    .ghost-ring {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      border: 3px solid rgba(168, 85, 247, 0.22);
+      border-top-color: #22d3ee;
+      border-right-color: #a855f7;
+      animation: ghostSpin 1s linear infinite;
+      box-shadow: 0 0 24px rgba(34, 211, 238, 0.35);
+    }
+    .ghost-title {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 5px;
+      background: linear-gradient(90deg, #ec4899, #a855f7, #22d3ee);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .ghost-sub {
+      font-size: 11px;
+      letter-spacing: 2.2px;
+      color: #94a3b8;
+      text-transform: uppercase;
+    }
+    @keyframes ghostSpin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="ghost-boot">
+    <div class="ghost-ring"></div>
+    <div class="ghost-title">GHOST</div>
+    <div class="ghost-sub">Download Beyond Limits</div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('ghost-boot');
+      if (el) {
+        el.style.opacity = '0';
+        setTimeout(function () { el.remove(); }, 380);
+      }
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

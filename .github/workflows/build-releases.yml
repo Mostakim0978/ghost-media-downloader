@@ -1,0 +1,158 @@
+name: Build & Publish GHOST (Android APK, iOS IPA & Web)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build_android_and_web:
+    name: Build Android APK & Web Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze & Run Tests
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build Android Release APK
+        run: flutter build apk --release
+
+      - name: Build Flutter Web Release
+        run: |
+          flutter build web --release
+          cd build/web && zip -r ../../GHOST-web-bundle.zip .
+
+      - name: Prepare Android artifact
+        run: cp build/app/outputs/flutter-apk/app-release.apk GHOST-android-release.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GHOST-Android-APK
+          path: GHOST-android-release.apk
+
+      - name: Upload Web bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GHOST-Web-Bundle
+          path: GHOST-web-bundle.zip
+
+  build_ios_ipa:
+    name: Build iOS IPA (macOS)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Install CocoaPods dependencies (if Podfile exists)
+        run: |
+          if [ -f ios/Podfile ]; then
+            cd ios && pod install --repo-update
+          fi
+
+      - name: Build iOS Release (Unsigned)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package GHOST-ios-unsigned.ipa
+        run: |
+          mkdir -p Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry GHOST-ios-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh GHOST-ios-unsigned.ipa
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GHOST-iOS-IPA
+          path: GHOST-ios-unsigned.ipa
+
+  publish_release:
+    name: Publish GitHub Release (APK + IPA + Web)
+    needs: [ build_android_and_web, build_ios_ipa ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: GHOST-Android-APK
+          path: release-assets
+
+      - name: Download iOS IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: GHOST-iOS-IPA
+          path: release-assets
+
+      - name: Download Web Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: GHOST-Web-Bundle
+          path: release-assets
+
+      - name: Determine release tag
+        id: tag
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          else
+            TAG="v1.0.0"
+          fi
+          echo "name=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create or Update Public GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: "GHOST — Ultimate Media Downloader (${{ steps.tag.outputs.name }})"
+          body: |
+            ## GHOST — Download Beyond Limits
+            **Developer:** Mostakim
+
+            ### Attached Binaries
+            - **`GHOST-android-release.apk`** — Android installable release APK
+            - **`GHOST-ios-unsigned.ipa`** — iOS release IPA (install via AltStore / Sideloadly / TrollStore, or re-sign in Xcode)
+            - **`GHOST-web-bundle.zip`** — Production Flutter Web bundle (extract into `build/web/` and run `backend/server.js`)
+          files: |
+            release-assets/GHOST-android-release.apk
+            release-assets/GHOST-ios-unsigned.ipa
+            release-assets/GHOST-web-bundle.zip
