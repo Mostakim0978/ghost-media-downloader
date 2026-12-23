@@ -1,0 +1,65 @@
+name: Build & Publish iOS IPA Only
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS runner label'
+        required: false
+        default: 'macos-26'
+      release_tag:
+        description: 'Release tag'
+        required: false
+        default: 'v1.0.3'
+
+permissions:
+  contents: write
+
+jobs:
+  build_ios_ipa:
+    name: Build & Publish iOS IPA
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Install CocoaPods dependencies (if Podfile exists)
+        run: |
+          if [ -f ios/Podfile ]; then
+            cd ios && pod install --repo-update
+          fi
+
+      - name: Build iOS Release (Unsigned)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package GHOST IPA
+        run: |
+          TAG="${{ inputs.release_tag || 'v1.0.3' }}"
+          mkdir -p Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry "GHOST-${TAG}-ios-unsigned.ipa" Payload
+          rm -rf Payload
+          ls -lh "GHOST-${TAG}-ios-unsigned.ipa"
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GHOST-iOS-IPA
+          path: GHOST-*-ios-unsigned.ipa
+
+      - name: Attach iOS IPA to Public GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || 'v1.0.3' }}
+          name: "GHOST — Ultimate Media Downloader (${{ inputs.release_tag || 'v1.0.3' }})"
+          files: |
+            GHOST-*-ios-unsigned.ipa
