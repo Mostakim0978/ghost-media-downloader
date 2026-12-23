@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build_android_and_web:
-    name: Build Android APK & Web Bundle
+    name: Build & Publish Android APK + Web Bundle
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -65,8 +65,37 @@ jobs:
           name: GHOST-Web-Bundle
           path: GHOST-web-bundle.zip
 
+      - name: Determine release tag
+        id: tag
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          else
+            TAG="v1.0.0"
+          fi
+          echo "name=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Android APK & Web Bundle to Public GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: "GHOST — Ultimate Media Downloader (${{ steps.tag.outputs.name }})"
+          body: |
+            ## GHOST — Download Beyond Limits
+            **Developer:** Mostakim
+
+            ### Attached Binaries
+            - **`GHOST-android-release.apk`** — Production Android release APK
+            - **`GHOST-ios-unsigned.ipa`** — Production iOS release IPA (attached automatically once macOS job finishes; install via AltStore / Sideloadly / TrollStore or sign in Xcode)
+            - **`GHOST-web-bundle.zip`** — Production Flutter Web bundle (extract into `build/web/` and serve via `backend/server.js`)
+          files: |
+            GHOST-android-release.apk
+            GHOST-web-bundle.zip
+
   build_ios_ipa:
-    name: Build iOS IPA (macOS)
+    name: Build & Publish iOS IPA (macOS)
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -104,29 +133,6 @@ jobs:
           name: GHOST-iOS-IPA
           path: GHOST-ios-unsigned.ipa
 
-  publish_release:
-    name: Publish GitHub Release (APK + IPA + Web)
-    needs: [ build_android_and_web, build_ios_ipa ]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download Android APK
-        uses: actions/download-artifact@v4
-        with:
-          name: GHOST-Android-APK
-          path: release-assets
-
-      - name: Download iOS IPA
-        uses: actions/download-artifact@v4
-        with:
-          name: GHOST-iOS-IPA
-          path: release-assets
-
-      - name: Download Web Bundle
-        uses: actions/download-artifact@v4
-        with:
-          name: GHOST-Web-Bundle
-          path: release-assets
-
       - name: Determine release tag
         id: tag
         run: |
@@ -139,20 +145,10 @@ jobs:
           fi
           echo "name=$TAG" >> "$GITHUB_OUTPUT"
 
-      - name: Create or Update Public GitHub Release
+      - name: Attach iOS IPA to Public GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           name: "GHOST — Ultimate Media Downloader (${{ steps.tag.outputs.name }})"
-          body: |
-            ## GHOST — Download Beyond Limits
-            **Developer:** Mostakim
-
-            ### Attached Binaries
-            - **`GHOST-android-release.apk`** — Android installable release APK
-            - **`GHOST-ios-unsigned.ipa`** — iOS release IPA (install via AltStore / Sideloadly / TrollStore, or re-sign in Xcode)
-            - **`GHOST-web-bundle.zip`** — Production Flutter Web bundle (extract into `build/web/` and run `backend/server.js`)
           files: |
-            release-assets/GHOST-android-release.apk
-            release-assets/GHOST-ios-unsigned.ipa
-            release-assets/GHOST-web-bundle.zip
+            GHOST-ios-unsigned.ipa
